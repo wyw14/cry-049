@@ -29,10 +29,19 @@ func NewRiskService(
 }
 
 func (s *RiskService) List(ctx context.Context, filter domain.RiskFilter) ([]*domain.Risk, int64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
 	return s.risks.List(ctx, filter)
 }
 
 func (s *RiskService) Resolve(ctx context.Context, id string) error {
+	if id == "" {
+		return domain.ErrInvalidArgument
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := s.risks.Resolve(ctx, id); err != nil {
 		return err
 	}
@@ -55,12 +64,24 @@ func (s *RiskService) Resolve(ctx context.Context, id string) error {
 }
 
 func (s *RiskService) SweepExpiringSources(ctx context.Context, now time.Time, warnWindow time.Duration) ([]*domain.Risk, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if warnWindow < 0 {
+		return nil, domain.ErrInvalidArgument
+	}
 	all, _, err := s.sources.List(ctx, domain.SourceFilter{PageSize: 1000})
 	if err != nil {
 		return nil, err
 	}
 	var created []*domain.Risk
 	for _, src := range all {
+		if err := ctx.Err(); err != nil {
+			return created, err
+		}
+		if src == nil {
+			continue
+		}
 		if src.Authorization.ExpiresAt == nil {
 			continue
 		}
@@ -72,17 +93,23 @@ func (s *RiskService) SweepExpiringSources(ctx context.Context, now time.Time, w
 			continue
 		}
 		if until.Sub(now) <= warnWindow {
-			rk := &domain.Risk{
-				ID:        "risk-exp-" + src.ID,
-				Kind:      domain.RiskKindAuthExpiring,
-				Severity:  domain.RiskSeverityWarning,
-				SourceID:  src.ID,
-				Message:   "Source authorization expiring soon",
-				CreatedAt: now,
+			rk := expiringSourceRisk(src.ID, now)
+			if err := s.risks.Create(ctx, rk); err != nil {
+				return nil, err
 			}
-			_ = s.risks.Create(ctx, rk)
 			created = append(created, rk)
 		}
 	}
 	return created, nil
+}
+
+func expiringSourceRisk(sourceID string, now time.Time) *domain.Risk {
+	return &domain.Risk{
+		ID:        "risk-exp-" + sourceID,
+		Kind:      domain.RiskKindAuthExpiring,
+		Severity:  domain.RiskSeverityWarning,
+		SourceID:  sourceID,
+		Message:   "Source authorization expiring soon",
+		CreatedAt: now,
+	}
 }
