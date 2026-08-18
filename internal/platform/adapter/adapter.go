@@ -55,7 +55,14 @@ func (a *LocalNotificationAdapter) List(ctx context.Context) ([]*Notification, e
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]*Notification, len(a.log))
-	copy(out, a.log)
+	for i, item := range a.log {
+		cp := *item
+		if item.DeliveredAt != nil {
+			at := *item.DeliveredAt
+			cp.DeliveredAt = &at
+		}
+		out[i] = &cp
+	}
 	return out, nil
 }
 
@@ -103,7 +110,10 @@ func (a *LocalCallbackAdapter) List(ctx context.Context) ([]*Callback, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]*Callback, len(a.log))
-	copy(out, a.log)
+	for i, item := range a.log {
+		cp := *item
+		out[i] = &cp
+	}
 	return out, nil
 }
 
@@ -149,7 +159,10 @@ func (a *LocalSchedulerAdapter) List(ctx context.Context) ([]*ScheduledEvent, er
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]*ScheduledEvent, len(a.log))
-	copy(out, a.log)
+	for i, item := range a.log {
+		cp := *item
+		out[i] = &cp
+	}
 	return out, nil
 }
 
