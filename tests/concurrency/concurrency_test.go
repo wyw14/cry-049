@@ -2,12 +2,14 @@ package concurrency_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cry049/pattern-platform/internal/domain"
+	"github.com/cry049/pattern-platform/internal/platform/adapter"
 	"github.com/cry049/pattern-platform/internal/repository"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -44,6 +46,30 @@ func TestAssetConcurrentUpload_HashDedup(t *testing.T) {
 	wg.Wait()
 	assert.Equal(t, 1, successCount)
 	assert.Equal(t, N-1, conflictCount)
+}
+
+func TestSchedulerTickHonorsCanceledContext010(t *testing.T) {
+	scheduler := adapter.NewLocalSchedulerAdapter()
+	past := time.Now().UTC().Add(-time.Minute)
+	for i := 0; i < 3; i++ {
+		if _, err := scheduler.Schedule(context.Background(), past, "export.expire", "export-010"); err != nil {
+			t.Fatalf("schedule event: %v", err)
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := scheduler.Tick(ctx, time.Now().UTC()); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Tick error = %v, want context cancellation", err)
+	}
+	events, err := scheduler.List(context.Background())
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	for _, event := range events {
+		if event.Fired {
+			t.Fatalf("canceled Tick marked event %s as fired", event.ID)
+		}
+	}
 }
 
 func TestSchemeConcurrentSubmit(t *testing.T) {
