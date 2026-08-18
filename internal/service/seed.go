@@ -89,7 +89,7 @@ func SeedData(c *Container) error {
 	schemes := []*domain.Scheme{
 		{
 			ID: "scheme-spring-2026", Name: "春日山水-2026", Description: "春季新品云山主方案",
-			Status: domain.SchemeStatusApproved,
+			Status: domain.SchemeStatusApproved, Version: 1,
 			AssetRefs: []domain.SchemeAssetRef{
 				{AssetID: "asset-cloud-001", DisplayOrder: 0},
 				{AssetID: "asset-cloud-002", DisplayOrder: 1},
@@ -101,7 +101,7 @@ func SeedData(c *Container) error {
 		},
 		{
 			ID: "scheme-river-summer", Name: "夏日江流-2026", Description: "夏季新品江流方案",
-			Status: domain.SchemeStatusSubmitted, Favorite: true,
+			Status: domain.SchemeStatusSubmitted, Favorite: true, Version: 1,
 			AssetRefs: []domain.SchemeAssetRef{
 				{AssetID: "asset-river-001", DisplayOrder: 0},
 			},
@@ -111,7 +111,7 @@ func SeedData(c *Container) error {
 		},
 		{
 			ID: "scheme-draft-autumn", Name: "秋日草稿", Description: "尚未提交的草稿方案",
-			Status: domain.SchemeStatusDraft,
+			Status: domain.SchemeStatusDraft, Version: 1,
 		},
 	}
 	for _, s := range schemes {
