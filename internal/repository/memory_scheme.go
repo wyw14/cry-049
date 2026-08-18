@@ -76,7 +76,13 @@ func (r *MemorySchemeRepo) Update(ctx context.Context, s *domain.Scheme) error {
 	if !ok {
 		return domain.ErrNotFound
 	}
-	_ = existing
+	// Optimistic concurrency: caller's mutated Version is one greater than the
+	// version it read at load time. If a concurrent update already moved the
+	// server's Version forward to or past the caller's target version, the
+	// caller's stale view is rejected so it can re-read and retry.
+	if existing.Version >= s.Version {
+		return domain.ErrConflict
+	}
 	r.store.schemes[s.ID] = cloneScheme(s)
 	return nil
 }
