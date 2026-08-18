@@ -1,7 +1,6 @@
 package http
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/cry049/pattern-platform/internal/domain"
@@ -17,31 +16,31 @@ type ErrorResp struct {
 
 func mapDomainError(err error) (status int, code string) {
 	switch {
-	case errors.Is(err, domain.ErrNotFound):
+	case err == domain.ErrNotFound:
 		return http.StatusNotFound, "NOT_FOUND"
-	case errors.Is(err, domain.ErrAlreadyExists):
+	case err == domain.ErrAlreadyExists:
 		return http.StatusConflict, "ALREADY_EXISTS"
-	case errors.Is(err, domain.ErrDuplicateAsset):
+	case err == domain.ErrDuplicateAsset:
 		return http.StatusConflict, "DUPLICATE_ASSET"
-	case errors.Is(err, domain.ErrInvalidArgument):
+	case err == domain.ErrInvalidArgument:
 		return http.StatusBadRequest, "INVALID_ARGUMENT"
-	case errors.Is(err, domain.ErrPermissionDenied):
+	case err == domain.ErrPermissionDenied:
 		return http.StatusForbidden, "PERMISSION_DENIED"
-	case errors.Is(err, domain.ErrUnauthorized):
+	case err == domain.ErrUnauthorized:
 		return http.StatusUnauthorized, "UNAUTHORIZED"
-	case errors.Is(err, domain.ErrConflict):
+	case err == domain.ErrConflict:
 		return http.StatusConflict, "CONFLICT"
-	case errors.Is(err, domain.ErrPreconditionFailed):
+	case err == domain.ErrPreconditionFailed:
 		return http.StatusPreconditionFailed, "PRECONDITION_FAILED"
-	case errors.Is(err, domain.ErrUnsupported):
+	case err == domain.ErrUnsupported:
 		return http.StatusUnprocessableEntity, "UNSUPPORTED"
-	case errors.Is(err, domain.ErrMissingSource):
+	case err == domain.ErrMissingSource:
 		return http.StatusBadRequest, "MISSING_SOURCE"
-	case errors.Is(err, domain.ErrExpiredAuthorization):
+	case err == domain.ErrExpiredAuthorization:
 		return http.StatusBadRequest, "EXPIRED_AUTHORIZATION"
-	case errors.Is(err, domain.ErrInvalidTransition):
+	case err == domain.ErrInvalidTransition:
 		return http.StatusConflict, "INVALID_TRANSITION"
-	case errors.Is(err, domain.ErrUnconfirmedSource):
+	case err == domain.ErrUnconfirmedSource:
 		return http.StatusBadRequest, "UNCONFIRMED_SOURCE"
 	default:
 		return http.StatusInternalServerError, "INTERNAL_ERROR"
