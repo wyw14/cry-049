@@ -193,20 +193,65 @@ func (s *ExportService) Get(ctx context.Context, id string) (*domain.ExportAppli
 }
 
 func (s *ExportService) SweepExpired(ctx context.Context, now time.Time) ([]*domain.ExportApplication, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	expired, err := s.exports.ListExpired(ctx, now)
 	if err != nil {
 		return nil, err
 	}
-	for _, e := range expired {
-		if err := e.Expire(now); err == nil {
-			_ = s.exports.Update(ctx, e)
-			_ = s.audit(ctx, AuditActionUpdate, "export_application", e.ID, "export auto-expired")
-			if s.notifier != nil {
-				_ = s.notifier.Notify(ctx, "email", e.ApplicantID, "导出已过期", "导出 "+e.ID+" 已过期")
-			}
+	transitioned := make([]*domain.ExportApplication, 0, len(expired))
+	for _, candidate := range expired {
+		if err := ctx.Err(); err != nil {
+			return transitioned, err
+		}
+		committed, err := s.commitExpiryCandidate(ctx, candidate, now)
+		if err != nil {
+			return transitioned, err
+		}
+		if !committed {
+			continue
+		}
+		transitioned = append(transitioned, candidate)
+		if err := s.emitExpirySideEffects(ctx, candidate); err != nil {
+			return transitioned, err
 		}
 	}
-	return expired, nil
+	return transitioned, nil
+}
+
+func (s *ExportService) commitExpiryCandidate(ctx context.Context, candidate *domain.ExportApplication, now time.Time) (bool, error) {
+	if candidate == nil {
+		return false, nil
+	}
+	if err := candidate.Expire(now); err != nil {
+		if errors.Is(err, domain.ErrInvalidTransition) {
+			return false, nil
+		}
+		return false, err
+	}
+	if err := s.exports.Update(ctx, candidate); err != nil {
+		// Another sweeper committed the same version first. That worker owns the
+		// audit and notification side effects, so this worker reports no transition.
+		if errors.Is(err, domain.ErrConflict) {
+			return false, nil
+		}
+		return false, fmt.Errorf("persist expired export %s: %w", candidate.ID, err)
+	}
+	return true, nil
+}
+
+func (s *ExportService) emitExpirySideEffects(ctx context.Context, exp *domain.ExportApplication) error {
+	if err := s.audit(ctx, AuditActionUpdate, "export_application", exp.ID, "export auto-expired"); err != nil {
+		return fmt.Errorf("audit expired export %s: %w", exp.ID, err)
+	}
+	if s.notifier == nil {
+		return nil
+	}
+	if err := s.notifier.Notify(ctx, "email", exp.ApplicantID, "导出已过期", "导出 "+exp.ID+" 已过期"); err != nil {
+		return fmt.Errorf("notify expired export %s: %w", exp.ID, err)
+	}
+	return nil
 }
 
 func (s *ExportService) verifySchemeAssets(ctx context.Context, sch *domain.Scheme, now time.Time) error {
