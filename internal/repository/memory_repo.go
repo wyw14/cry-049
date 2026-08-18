@@ -70,12 +70,6 @@ func cloneCard(c *domain.ColorCard) *domain.ColorCard {
 }
 func cloneScheme(s *domain.Scheme) *domain.Scheme {
 	cp := *s
-	if s.AssetRefs != nil {
-		cp.AssetRefs = append([]domain.SchemeAssetRef(nil), s.AssetRefs...)
-	}
-	if s.PaletteRefs != nil {
-		cp.PaletteRefs = append([]domain.SchemePaletteRef(nil), s.PaletteRefs...)
-	}
 	return &cp
 }
 func cloneExport(e *domain.ExportApplication) *domain.ExportApplication { cp := *e; return &cp }

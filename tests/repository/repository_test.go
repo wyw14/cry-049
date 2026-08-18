@@ -17,6 +17,36 @@ func newStore() *repository.MemoryStore {
 	return repository.NewMemoryStore()
 }
 
+func TestSchemeReadReturnsDetachedReferenceSlices014(t *testing.T) {
+	store := repository.NewMemoryStore()
+	repo := repository.NewMemorySchemeRepo(store)
+	original := &domain.Scheme{
+		ID: "scheme-014", Name: "颜色方案", Status: domain.SchemeStatusDraft, Version: 1,
+		AssetRefs:   []domain.SchemeAssetRef{{AssetID: "asset-1", DisplayOrder: 0}},
+		PaletteRefs: []domain.SchemePaletteRef{{ColorCardID: "card-1"}},
+	}
+	if err := repo.Create(context.Background(), original); err != nil {
+		t.Fatalf("create scheme: %v", err)
+	}
+	read, err := repo.Get(context.Background(), original.ID)
+	if err != nil {
+		t.Fatalf("get scheme: %v", err)
+	}
+	read.AssetRefs[0].AssetID = "asset-tampered"
+	read.PaletteRefs[0].ColorCardID = "card-tampered"
+	read.AssetRefs = append(read.AssetRefs, domain.SchemeAssetRef{AssetID: "asset-extra"})
+	stored, err := repo.Get(context.Background(), original.ID)
+	if err != nil {
+		t.Fatalf("get stored scheme: %v", err)
+	}
+	if len(stored.AssetRefs) != 1 || stored.AssetRefs[0].AssetID != "asset-1" {
+		t.Fatalf("asset refs leaked through read: %#v", stored.AssetRefs)
+	}
+	if len(stored.PaletteRefs) != 1 || stored.PaletteRefs[0].ColorCardID != "card-1" {
+		t.Fatalf("palette refs leaked through read: %#v", stored.PaletteRefs)
+	}
+}
+
 func TestMemoryAssetRepo_DuplicateHash(t *testing.T) {
 	store := newStore()
 	r := repository.NewMemoryAssetRepo(store)
