@@ -3,11 +3,14 @@ package repository_test
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/cry049/pattern-platform/internal/domain"
+	"github.com/cry049/pattern-platform/internal/platform/storage"
 	"github.com/cry049/pattern-platform/internal/repository"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +18,24 @@ import (
 
 func newStore() *repository.MemoryStore {
 	return repository.NewMemoryStore()
+}
+
+func TestStorageRejectsParentTraversal015(t *testing.T) {
+	root := t.TempDir()
+	outside := filepath.Join(filepath.Dir(root), "outside-015.png")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatalf("write outside fixture: %v", err)
+	}
+	defer os.Remove(outside)
+	store, err := storage.NewLocalStorage(root, 1024, []string{"image/png"})
+	if err != nil {
+		t.Fatalf("new storage: %v", err)
+	}
+	reader, err := store.Open(context.Background(), "../outside-015.png")
+	if err == nil {
+		reader.Close()
+		t.Fatal("parent traversal opened a file outside the storage root")
+	}
 }
 
 func TestMemoryAssetRepo_DuplicateHash(t *testing.T) {
