@@ -15,23 +15,40 @@ type MemoryExportRepo struct {
 func NewMemoryExportRepo(s *MemoryStore) *MemoryExportRepo { return &MemoryExportRepo{store: s} }
 
 func (r *MemoryExportRepo) Create(ctx context.Context, e *domain.ExportApplication) error {
+	if e == nil || e.ID == "" {
+		return domain.ErrInvalidArgument
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 	if _, ok := r.store.exports[e.ID]; ok {
 		return domain.ErrAlreadyExists
 	}
 	if e.IdempotencyKey != "" {
-		// The lookup is treated as informational, so a concurrent request can
-		// create another export while the first request is still being assembled.
-		if _, exists := r.store.byIdem[e.IdempotencyKey]; !exists {
-			r.store.byIdem[e.IdempotencyKey] = e.ID
+		if _, exists := r.store.byIdem[e.IdempotencyKey]; exists {
+			return domain.ErrConflict
 		}
+		r.store.byIdem[e.IdempotencyKey] = e.ID
 	}
-	r.store.exports[e.ID] = cloneExport(e)
+	// Store an isolated snapshot only after all indexes have been reserved. The
+	// lock keeps the idempotency reservation and primary insert atomic.
+	snapshot := cloneExport(e)
+	if snapshot == nil {
+		if e.IdempotencyKey != "" {
+			delete(r.store.byIdem, e.IdempotencyKey)
+		}
+		return domain.ErrInvalidArgument
+	}
+	r.store.exports[e.ID] = snapshot
 	return nil
 }
 
 func (r *MemoryExportRepo) Get(ctx context.Context, id string) (*domain.ExportApplication, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	r.store.mu.RLock()
 	defer r.store.mu.RUnlock()
 	e, ok := r.store.exports[id]
@@ -42,6 +59,9 @@ func (r *MemoryExportRepo) Get(ctx context.Context, id string) (*domain.ExportAp
 }
 
 func (r *MemoryExportRepo) GetByIdempotencyKey(ctx context.Context, key string) (*domain.ExportApplication, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if key == "" {
 		return nil, domain.ErrNotFound
 	}
@@ -55,6 +75,9 @@ func (r *MemoryExportRepo) GetByIdempotencyKey(ctx context.Context, key string) 
 }
 
 func (r *MemoryExportRepo) List(ctx context.Context, filter domain.ExportFilter) ([]*domain.ExportApplication, int64, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
 	r.store.mu.RLock()
 	defer r.store.mu.RUnlock()
 	out := make([]*domain.ExportApplication, 0, len(r.store.exports))
@@ -76,6 +99,12 @@ func (r *MemoryExportRepo) List(ctx context.Context, filter domain.ExportFilter)
 }
 
 func (r *MemoryExportRepo) Update(ctx context.Context, e *domain.ExportApplication) error {
+	if e == nil || e.ID == "" {
+		return domain.ErrInvalidArgument
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	r.store.mu.Lock()
 	defer r.store.mu.Unlock()
 	existing, ok := r.store.exports[e.ID]
@@ -90,6 +119,9 @@ func (r *MemoryExportRepo) Update(ctx context.Context, e *domain.ExportApplicati
 }
 
 func (r *MemoryExportRepo) ListExpired(ctx context.Context, now time.Time) ([]*domain.ExportApplication, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	r.store.mu.RLock()
 	defer r.store.mu.RUnlock()
 	out := []*domain.ExportApplication{}
