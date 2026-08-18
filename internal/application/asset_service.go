@@ -42,6 +42,34 @@ type StoredFile struct {
 	Path     string
 }
 
+type storedObjectGuard struct {
+	storage   FileStorage
+	key       string
+	committed bool
+}
+
+func newStoredObjectGuard(storage FileStorage, stored *StoredFile) (*storedObjectGuard, error) {
+	if storage == nil || stored == nil || stored.Key == "" {
+		return nil, fmt.Errorf("invalid stored object: %w", domain.ErrInvalidArgument)
+	}
+	return &storedObjectGuard{storage: storage, key: stored.Key}, nil
+}
+
+func (g *storedObjectGuard) Commit() {
+	g.committed = true
+}
+
+func (g *storedObjectGuard) Rollback(ctx context.Context) error {
+	if g == nil || g.committed {
+		return nil
+	}
+	// Metadata persistence can fail because the request was canceled. Cleanup
+	// must still get an independent, bounded lifetime or the file is leaked.
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return g.storage.Delete(cleanupCtx, g.key)
+}
+
 type FileInfo struct {
 	Size int64
 }
@@ -80,7 +108,7 @@ func NewAssetService(
 	}
 }
 
-func (s *AssetService) Upload(ctx context.Context, in UploadAssetInput) (*domain.Asset, error) {
+func (s *AssetService) Upload(ctx context.Context, in UploadAssetInput) (asset *domain.Asset, err error) {
 	if in.SourceID == "" || in.Title == "" {
 		return nil, domain.ErrInvalidArgument
 	}
@@ -112,11 +140,21 @@ func (s *AssetService) Upload(ctx context.Context, in UploadAssetInput) (*domain
 	if err != nil {
 		return nil, err
 	}
+	guard, err := newStoredObjectGuard(s.storage, stored)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if cleanupErr := guard.Rollback(ctx); cleanupErr != nil {
+			err = errors.Join(err, fmt.Errorf("remove uncommitted upload %q: %w", stored.Key, cleanupErr))
+			asset = nil
+		}
+	}()
 	colors := in.Colors
 	if len(colors) == 0 {
 		colors = extractColors(in.Data)
 	}
-	asset := &domain.Asset{
+	asset = &domain.Asset{
 		ID:             "asset-" + uuid.NewString(),
 		SourceID:       in.SourceID,
 		Title:          in.Title,
@@ -135,6 +173,7 @@ func (s *AssetService) Upload(ctx context.Context, in UploadAssetInput) (*domain
 	if err := s.assets.Create(ctx, asset); err != nil {
 		return nil, err
 	}
+	guard.Commit()
 	_ = s.assets.AppendHistory(ctx, asset.ID, "create", "uploaded", in.ActorID)
 	_ = s.audit(ctx, AuditActionCreate, "asset", asset.ID, "asset uploaded")
 	return asset, nil
