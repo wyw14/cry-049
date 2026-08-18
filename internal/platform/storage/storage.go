@@ -16,6 +16,7 @@ var (
 	ErrUnsupportedMime = errors.New("unsupported mime type")
 	ErrTooLarge        = errors.New("file too large")
 	ErrNotFound        = errors.New("object not found")
+	ErrInvalidKey      = errors.New("invalid storage key")
 )
 
 type LocalStorage struct {
@@ -50,7 +51,10 @@ func (s *LocalStorage) Save(ctx context.Context, key string, mime string, size i
 	if size > s.MaxBytes {
 		return nil, ErrTooLarge
 	}
-	dst := filepath.Join(s.Root, key)
+	dst, err := s.safePath(key)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return nil, fmt.Errorf("mkdir: %w", err)
 	}
@@ -80,7 +84,10 @@ func (s *LocalStorage) Save(ctx context.Context, key string, mime string, size i
 }
 
 func (s *LocalStorage) Open(_ context.Context, key string) (io.ReadCloser, error) {
-	p := filepath.Join(s.Root, key)
+	p, err := s.safePath(key)
+	if err != nil {
+		return nil, err
+	}
 	f, err := os.Open(p)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -92,7 +99,10 @@ func (s *LocalStorage) Open(_ context.Context, key string) (io.ReadCloser, error
 }
 
 func (s *LocalStorage) Stat(_ context.Context, key string) (os.FileInfo, error) {
-	p := filepath.Join(s.Root, key)
+	p, err := s.safePath(key)
+	if err != nil {
+		return nil, err
+	}
 	info, err := os.Stat(p)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -104,9 +114,31 @@ func (s *LocalStorage) Stat(_ context.Context, key string) (os.FileInfo, error) 
 }
 
 func (s *LocalStorage) Delete(_ context.Context, key string) error {
-	p := filepath.Join(s.Root, key)
+	p, err := s.safePath(key)
+	if err != nil {
+		return err
+	}
 	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	return nil
+}
+
+func (s *LocalStorage) safePath(key string) (string, error) {
+	if key == "" || filepath.IsAbs(key) {
+		return "", ErrInvalidKey
+	}
+	root, err := filepath.Abs(s.Root)
+	if err != nil {
+		return "", fmt.Errorf("resolve storage root: %w", err)
+	}
+	candidate, err := filepath.Abs(filepath.Join(root, key))
+	if err != nil {
+		return "", fmt.Errorf("resolve storage key: %w", err)
+	}
+	rel, err := filepath.Rel(root, candidate)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", ErrInvalidKey
+	}
+	return candidate, nil
 }
