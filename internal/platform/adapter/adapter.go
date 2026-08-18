@@ -34,6 +34,9 @@ func NewLocalNotificationAdapter() *LocalNotificationAdapter {
 }
 
 func (a *LocalNotificationAdapter) Send(ctx context.Context, channel string, to string, subject string, body string) (*Notification, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	n := &Notification{
@@ -52,6 +55,9 @@ func (a *LocalNotificationAdapter) Send(ctx context.Context, channel string, to 
 }
 
 func (a *LocalNotificationAdapter) List(ctx context.Context) ([]*Notification, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]*Notification, len(a.log))
@@ -84,6 +90,9 @@ func NewLocalCallbackAdapter() *LocalCallbackAdapter {
 }
 
 func (a *LocalCallbackAdapter) Dispatch(ctx context.Context, event string, url string, payload string) (*Callback, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	c := &Callback{
@@ -100,6 +109,9 @@ func (a *LocalCallbackAdapter) Dispatch(ctx context.Context, event string, url s
 }
 
 func (a *LocalCallbackAdapter) List(ctx context.Context) ([]*Callback, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]*Callback, len(a.log))
@@ -132,6 +144,9 @@ func NewLocalSchedulerAdapter() *LocalSchedulerAdapter {
 }
 
 func (a *LocalSchedulerAdapter) Schedule(ctx context.Context, fireAt time.Time, event string, payload string) (*ScheduledEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	e := &ScheduledEvent{
@@ -146,6 +161,9 @@ func (a *LocalSchedulerAdapter) Schedule(ctx context.Context, fireAt time.Time, 
 }
 
 func (a *LocalSchedulerAdapter) List(ctx context.Context) ([]*ScheduledEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]*ScheduledEvent, len(a.log))
@@ -154,14 +172,33 @@ func (a *LocalSchedulerAdapter) List(ctx context.Context) ([]*ScheduledEvent, er
 }
 
 func (a *LocalSchedulerAdapter) Tick(ctx context.Context, now time.Time) ([]*ScheduledEvent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var fired []*ScheduledEvent
-	for _, e := range a.log {
-		if !e.Fired && now.After(e.FireAt) {
-			e.Fired = true
-			fired = append(fired, e)
+
+	// Build the due set before mutating state. This gives cancellation an
+	// all-or-nothing boundary: a canceled tick cannot leave half of the batch
+	// marked as fired.
+	due := make([]int, 0, len(a.log))
+	for i, e := range a.log {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
+		if !e.Fired && now.After(e.FireAt) {
+			due = append(due, i)
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	fired := make([]*ScheduledEvent, 0, len(due))
+	for _, i := range due {
+		e := a.log[i]
+		e.Fired = true
+		fired = append(fired, e)
 	}
 	return fired, nil
 }
