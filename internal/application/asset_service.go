@@ -133,6 +133,7 @@ func (s *AssetService) Upload(ctx context.Context, in UploadAssetInput) (*domain
 		Version:        1,
 	}
 	if err := s.assets.Create(ctx, asset); err != nil {
+		_ = s.storage.Delete(ctx, stored.Key)
 		return nil, err
 	}
 	_ = s.assets.AppendHistory(ctx, asset.ID, "create", "uploaded", in.ActorID)
