@@ -80,7 +80,9 @@ func (s *RiskService) SweepExpiringSources(ctx context.Context, now time.Time, w
 				Message:   "Source authorization expiring soon",
 				CreatedAt: now,
 			}
-			_ = s.risks.Create(ctx, rk)
+			if err := s.risks.Create(ctx, rk); err != nil {
+				return nil, err
+			}
 			created = append(created, rk)
 		}
 	}
