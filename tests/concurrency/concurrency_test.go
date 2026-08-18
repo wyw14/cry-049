@@ -112,3 +112,49 @@ func TestExportIdempotencyUnderConcurrency(t *testing.T) {
 	assert.Equal(t, 1, succ)
 	assert.Equal(t, N-1, conf)
 }
+
+func TestExportIdempotencyUnderConcurrentCreate006(t *testing.T) {
+	store := repository.NewMemoryStore()
+	repo := repository.NewMemoryExportRepo(store)
+	ctx := context.Background()
+	const workers = 8
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	successes := 0
+	conflicts := 0
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			err := repo.Create(ctx, &domain.ExportApplication{
+				ID: fmt.Sprintf("export-006-%d", i), SchemeID: "scheme-1",
+				ApplicantID: "user-1", Purpose: domain.ExportPurposeClient,
+				Status: domain.ExportStatusPending, Version: 1, IdempotencyKey: "same-request",
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			switch err {
+			case nil:
+				successes++
+			case domain.ErrConflict:
+				conflicts++
+			default:
+				t.Errorf("unexpected create error: %v", err)
+			}
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	if successes != 1 || conflicts != workers-1 {
+		t.Fatalf("idempotency key admitted %d creates and %d conflicts", successes, conflicts)
+	}
+	items, total, err := repo.List(ctx, domain.ExportFilter{Page: 1, PageSize: workers})
+	if err != nil {
+		t.Fatalf("list exports: %v", err)
+	}
+	if total != 1 || len(items) != 1 {
+		t.Fatalf("stored exports = total %d/items %d, want one", total, len(items))
+	}
+}

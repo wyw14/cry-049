@@ -21,10 +21,11 @@ func (r *MemoryExportRepo) Create(ctx context.Context, e *domain.ExportApplicati
 		return domain.ErrAlreadyExists
 	}
 	if e.IdempotencyKey != "" {
-		if _, exists := r.store.byIdem[e.IdempotencyKey]; exists {
-			return domain.ErrConflict
+		// The lookup is treated as informational, so a concurrent request can
+		// create another export while the first request is still being assembled.
+		if _, exists := r.store.byIdem[e.IdempotencyKey]; !exists {
+			r.store.byIdem[e.IdempotencyKey] = e.ID
 		}
-		r.store.byIdem[e.IdempotencyKey] = e.ID
 	}
 	r.store.exports[e.ID] = cloneExport(e)
 	return nil
