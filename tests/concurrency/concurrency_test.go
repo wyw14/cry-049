@@ -78,6 +78,56 @@ func TestSchemeConcurrentSubmit(t *testing.T) {
 	assert.Equal(t, 1, succ, "only one concurrent submit should succeed due to version conflict")
 }
 
+func TestConcurrentSchemeTransitionHasSingleWinner011(t *testing.T) {
+	store := repository.NewMemoryStore()
+	repo := repository.NewMemorySchemeRepo(store)
+	ctx := context.Background()
+	base := &domain.Scheme{ID: "scheme-011", Name: "并发方案", Status: domain.SchemeStatusDraft, Version: 1}
+	require.NoError(t, repo.Create(ctx, base))
+	first, err := repo.Get(ctx, base.ID)
+	require.NoError(t, err)
+	second, err := repo.Get(ctx, base.ID)
+	require.NoError(t, err)
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, candidate := range []*domain.Scheme{first, second} {
+		wg.Add(1)
+		go func(candidate *domain.Scheme) {
+			defer wg.Done()
+			<-start
+			if err := candidate.Submit(); err != nil {
+				results <- err
+				return
+			}
+			results <- repo.Update(ctx, candidate)
+		}(candidate)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	winners := 0
+	conflicts := 0
+	for err := range results {
+		switch err {
+		case nil:
+			winners++
+		case domain.ErrConflict:
+			conflicts++
+		default:
+			t.Fatalf("unexpected transition result: %v", err)
+		}
+	}
+	if winners != 1 || conflicts != 1 {
+		t.Fatalf("winners=%d conflicts=%d, want one of each", winners, conflicts)
+	}
+	stored, err := repo.Get(ctx, base.ID)
+	require.NoError(t, err)
+	if stored.Status != domain.SchemeStatusSubmitted || stored.Version != 2 {
+		t.Fatalf("stored scheme = %#v, want one submitted version", stored)
+	}
+}
+
 func TestExportIdempotencyUnderConcurrency(t *testing.T) {
 	store := repository.NewMemoryStore()
 	r := repository.NewMemoryExportRepo(store)

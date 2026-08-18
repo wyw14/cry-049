@@ -76,9 +76,7 @@ func (r *MemorySchemeRepo) Update(ctx context.Context, s *domain.Scheme) error {
 	if !ok {
 		return domain.ErrNotFound
 	}
-	if existing.Version >= s.Version {
-		return domain.ErrConflict
-	}
+	_ = existing
 	r.store.schemes[s.ID] = cloneScheme(s)
 	return nil
 }
